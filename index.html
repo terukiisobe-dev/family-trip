@@ -236,6 +236,7 @@ async function decodeData(code){
 }
 
 const TYPES = {
+  meet:  {icon:'🚩', label:'集合',   ph:'例：羽田空港 第3ターミナル 2階に集合'},
   flight:{icon:'✈️', label:'飛行機', ph:'例：羽田 → トロント（便名）'},
   hotel: {icon:'🏨', label:'ホテル', ph:'例：ディズニーのホテルにチェックイン'},
   sight: {icon:'🏰', label:'パーク・観光', ph:'例：マジックキングダム'},
@@ -650,7 +651,8 @@ function loadSample(){
   const S = (o) => ({id: uid(), time:'', endDate:'', endTime:'', endTz:'', place:'', memo:'', ...o});
   const O = 'America/New_York', T = 'America/Toronto', J = 'Asia/Tokyo';
   state.items = [
-    S({type:'flight', title:'（見本）羽田 → トロント', date:'2027-05-12', time:'16:00', tz:J, endDate:'2027-05-12', endTime:'15:00', endTz:T, place:'羽田空港 第3ターミナル', memo:'2時間前に空港集合\n予約番号：（ここに入れる）'}),
+    S({type:'meet', title:'（見本）羽田空港に集合', date:'2027-05-12', time:'13:30', tz:J, place:'羽田空港 第3ターミナル', memo:'パスポートを忘れずに！'}),
+    S({type:'flight', title:'（見本）羽田 → トロント', date:'2027-05-12', time:'16:00', tz:J, endDate:'2027-05-12', endTime:'15:00', endTz:T, place:'羽田空港 第3ターミナル', memo:'予約番号：（ここに入れる）'}),
     S({type:'flight', title:'（見本）トロント → オーランド', date:'2027-05-12', time:'18:00', tz:T, endDate:'2027-05-12', endTime:'20:45', endTz:O, place:'Toronto Pearson International Airport'}),
     S({type:'move', title:'（見本）空港からホテルへ', date:'2027-05-12', time:'21:30', tz:O, endDate:'2027-05-12', endTime:'22:30', endTz:O, place:'Orlando International Airport'}),
     S({type:'hotel', title:'（見本）ディズニーのホテルにチェックイン', date:'2027-05-12', time:'22:30', tz:O}),
