@@ -492,12 +492,14 @@ function openEdit(id, preset){
   const fMemo = h('textarea', {placeholder:'予約番号、集合場所、持ち物など'}, it.memo);
   const calc = h('div', {class:'calc'});
   const startLbl = h('span');
+  // 時刻欄（fEndTime）は「到着」と「終わる時刻」で共用するので、種類を切り替えるたびに置き直す
+  const arrRow = h('div', {class:'row2'}, fEndDate);
   const arrBox = h('div', {class:'box'},
-    h('div', {class:'f'}, h('span', {class:'lbl'}, '到着'),
-      h('div', {class:'row2'}, fEndDate, fEndTime)),
+    h('div', {class:'f'}, h('span', {class:'lbl'}, '到着の日にちと時刻'),
+      arrRow),
     h('div', {class:'f'}, h('label', {for:'f_endtz'}, '到着した場所の時間 ', h('span', {class:'hint'}, '（着いた所の時計で入れてください）')), fEndTz),
     calc);
-  const endOnly = h('div', {class:'f'}, h('label', null, '終わる時刻 ', h('span', {class:'hint'}, '（なくてもOK）')), fEndTime);
+  const endOnly = h('div', {class:'f'}, h('label', null, '終わる時刻 ', h('span', {class:'hint'}, '（なくてもOK）')));
   const endSlot = h('div');
   let endTzTouched = !!it.endTz;
   fEndTz.addEventListener('change', () => endTzTouched = true);
@@ -511,7 +513,8 @@ function openEdit(id, preset){
     typeBtns.forEach((b, i) => b.className = Object.keys(TYPES)[i] === k ? 'on' : '');
     fTitle.placeholder = TYPES[k].ph;
     if (!endTzTouched) fEndTz.value = defaultEndTz(k, fTz.value);
-    startLbl.textContent = hasArr(k) ? '出発' : '日にちと時刻';
+    startLbl.textContent = hasArr(k) ? '出発の日にちと時刻' : '日にちと時刻';
+    (hasArr(k) ? arrRow : endOnly).append(fEndTime);
     endSlot.replaceChildren(hasArr(k) ? arrBox : endOnly);
     upd();
   }
