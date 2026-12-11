@@ -278,6 +278,7 @@ function normalize(d){
     endTz: TZMAP[x.endTz] ? x.endTz : '',
     from: x.type === 'flight' && AIR[x.from] ? x.from : '',
     to: x.type === 'flight' && AIR[x.to] ? x.to : '',
+    flightNo: x.type === 'flight' ? str(x.flightNo, 20) : '',
     place: str(x.place, 300),
     memo: str(x.memo, 2000),
   }));
@@ -442,7 +443,7 @@ function renderEntry(e){
     return h('button', {class:'item ghost', type:'button', onclick: open},
       h('div', {class:'t'}, h('div', {class: 'hm' + (it.endTime ? '' : ' none')}, it.endTime ? hm(it.endTime) : '時間未定'), chip(it.endTz || it.tz)),
       h('div', {class:'b'},
-        h('div', {class:'ttl'}, `${T.icon} 到着：${it.title || T.label}`),
+        h('div', {class:'ttl'}, `${T.icon} 到着：${it.title || T.label}${it.flightNo ? `（${it.flightNo}）` : ''}`),
         h('div', {class:'ln'}, `${fmtDate(it.date)} に出発した便です`),
         jstLine(it.endDate, it.endTime, it.endTz || it.tz)));
   }
@@ -472,7 +473,8 @@ function renderEntry(e){
   if (it.memo) lines.push(h('div', {class:'memo'}, it.memo));
   return h('div', {class:'item', role:'button', tabindex:'0', onclick: open, onkeydown: ev => { if (ev.key === 'Enter') open(); }},
     h('div', {class:'t'}, h('div', {class: 'hm' + (it.time ? '' : ' none')}, it.time ? hm(it.time) : '時間未定'), chip(it.tz)),
-    h('div', {class:'b'}, h('div', {class:'ttl'}, `${T.icon} ${it.title || T.label}`), lines));
+    h('div', {class:'b'}, h('div', {class:'ttl'}, `${T.icon} ${it.title || T.label}`),
+      it.flightNo ? h('div', {class:'ln'}, `🎫 便名 ${it.flightNo}`) : null, lines));
 }
 
 // ----- sheets -----
@@ -486,7 +488,7 @@ function tzSelect(id, value){
 function openEdit(id, preset){
   const orig = id ? state.items.find(i => i.id === id) : null;
   const it = orig ? {...orig} : {
-    id: uid(), type: 'sight', title: '', time: '', endDate: '', endTime: '', endTz: '', from: '', to: '', place: '', memo: '',
+    id: uid(), type: 'sight', title: '', time: '', endDate: '', endTime: '', endTz: '', from: '', to: '', flightNo: '', place: '', memo: '',
     date: last.date || refDateForNew(), tz: last.tz || state.mainTz, ...(preset || {})};
   let type = it.type;
   const typeBtns = Object.entries(TYPES).map(([k, T]) =>
@@ -500,15 +502,20 @@ function openEdit(id, preset){
   const fEndTz = tzSelect('f_endtz', it.endTz || defaultEndTz(type, it.tz));
   const fPlace = h('input', {type:'text', value: it.place, placeholder:'例：Magic Kingdom Park, Orlando'});
   const fMemo = h('textarea', {placeholder:'予約番号、集合場所、持ち物など'}, it.memo);
+  const fFlightNo = h('input', {type:'text', id:'f_flightno', value: it.flightNo || '', placeholder:'例：AC 2、NH 112', autocapitalize:'characters', autocomplete:'off'});
   const calc = h('div', {class:'calc'});
   const startLbl = h('span');
+  const titleLbl = h('span'), titleHint = h('span', {class:'hint'});
+  const titleWrap = h('div', {class:'f'}, h('label', {for:'f_title'}, titleLbl, ' ', titleHint), fTitle);
+  const flightNoWrap = h('div', {class:'f'}, h('label', {for:'f_flightno'}, '便名 ', h('span', {class:'hint'}, '（わからなければ空でOK）')), fFlightNo);
+  const placeWrap = h('div', {class:'f'}, h('label', null, '場所・住所 ', h('span', {class:'hint'}, '（入れると地図が開けます）')), fPlace);
 
   // ----- 空港（飛行機のときだけ）：選ぶと時間帯・名前・場所が自動で入る -----
   let from = it.from || '', to = it.to || '';
   let airInit = !!(orig || from || to);
   const airLabel = c => c ? AIR[c].name : 'その他';
   const autoTitleOf = () => from && to ? `${AIR[from].name} → ${AIR[to].name}` : '';
-  let lastAutoTitle = autoTitleOf(), lastAutoPlace = from ? AIR[from].place : '';
+  let lastAutoTitle = autoTitleOf();
   function airPicker(get, set){
     const btns = AIR_CODES.map(c => h('button', {type:'button', onclick: () => { set(c); applyAir(); }}, airLabel(c)));
     return {el: h('div', {class:'types air'}, btns),
@@ -541,10 +548,15 @@ function openEdit(id, preset){
       const t = autoTitleOf();
       if (!fTitle.value.trim() || fTitle.value === lastAutoTitle) fTitle.value = t;
       lastAutoTitle = t;
-      const p = from ? AIR[from].place : '';
-      if (!fPlace.value.trim() || fPlace.value === lastAutoPlace) fPlace.value = p;
-      lastAutoPlace = p;
     }
+    // 飛行機：「なにをする？」「場所」は出さず、便名を出す。
+    // 空港に「その他」があるときだけ、区間を自分で書く欄を出す。
+    flightNoWrap.hidden = !fl;
+    placeWrap.hidden = fl;
+    titleWrap.hidden = !!(fl && from && to);
+    titleLbl.textContent = fl ? '区間' : 'なにをする？';
+    titleHint.textContent = fl ? '（例：トロント → ニューヨーク）' : '';
+    fMemo.placeholder = fl ? '予約番号、座席、乗り継ぎの注意など' : '予約番号、集合場所、持ち物など';
     upd();
   }
 
@@ -584,12 +596,14 @@ function openEdit(id, preset){
     calc.textContent = `⏱ ${type === 'flight' ? '飛行時間' : '所要時間'} 約${fmtDur(arr - dep)}（時差を計算ずみ）`;
   }
   function collect(){
-    const ha = hasArr(type);
-    return {...it, type, title: fTitle.value.trim(), date: fDate.value, time: fTime.value, tz: fTz.value,
+    const ha = hasArr(type), fl = type === 'flight';
+    return {...it, type, title: fl && from && to ? autoTitleOf() : fTitle.value.trim(),
+      date: fDate.value, time: fTime.value, tz: fTz.value,
       endDate: ha && fEndTime.value ? (fEndDate.value || fDate.value) : '',
       endTime: fEndTime.value, endTz: ha && fEndTime.value ? fEndTz.value : '',
-      from: type === 'flight' ? from : '', to: type === 'flight' ? to : '',
-      place: fPlace.value.trim(), memo: fMemo.value.trim()};
+      from: fl ? from : '', to: fl ? to : '',
+      flightNo: fl ? fFlightNo.value.trim().toUpperCase() : '',
+      place: fl ? '' : fPlace.value.trim(), memo: fMemo.value.trim()};
   }
   function save(){
     const n = collect();
@@ -612,13 +626,14 @@ function openEdit(id, preset){
   openSheet(
     h('h3', null, orig ? '予定を直す' : '予定を追加'),
     h('div', {class:'f'}, h('span', {class:'lbl'}, '種類'), h('div', {class:'types'}, typeBtns)),
-    h('div', {class:'f'}, h('label', {for:'f_title'}, 'なにをする？'), fTitle),
+    titleWrap,
+    flightNoWrap,
     depAirWrap,
     h('div', {class:'f'}, h('span', {class:'lbl'}, startLbl, ' ', h('span', {class:'hint'}, '（時刻はわからなければ空でOK）')),
       h('div', {class:'row2'}, fDate, fTime), depHint),
     tzWrap,
     endSlot,
-    h('div', {class:'f'}, h('label', null, '場所・住所 ', h('span', {class:'hint'}, '（入れると地図が開けます）')), fPlace),
+    placeWrap,
     h('div', {class:'f'}, h('label', null, 'メモ'), fMemo),
     h('div', {class:'btns'},
       h('button', {class:'btn primary', type:'button', onclick: save}, '保存する'),
@@ -727,8 +742,8 @@ function loadSample(){
   const O = 'America/New_York', T = 'America/Toronto', J = 'Asia/Tokyo';
   state.items = [
     S({type:'meet', title:'（見本）羽田空港に集合', date:'2027-05-12', time:'13:30', tz:J, place:'羽田空港 第3ターミナル', memo:'パスポートを忘れずに！'}),
-    S({type:'flight', title:'（見本）羽田 → トロント', from:'HND', to:'YYZ', date:'2027-05-12', time:'16:00', tz:J, endDate:'2027-05-12', endTime:'15:00', endTz:T, place:'羽田空港 第3ターミナル', memo:'予約番号：（ここに入れる）'}),
-    S({type:'flight', title:'（見本）トロント → オーランド', from:'YYZ', to:'MCO', date:'2027-05-12', time:'18:00', tz:T, endDate:'2027-05-12', endTime:'20:45', endTz:O, place:'Toronto Pearson International Airport'}),
+    S({type:'flight', title:'（見本）羽田 → トロント', from:'HND', to:'YYZ', date:'2027-05-12', time:'16:00', tz:J, endDate:'2027-05-12', endTime:'15:00', endTz:T, flightNo:'XX 001', memo:'便名は見本です\n予約番号：（ここに入れる）'}),
+    S({type:'flight', title:'（見本）トロント → オーランド', from:'YYZ', to:'MCO', date:'2027-05-12', time:'18:00', tz:T, endDate:'2027-05-12', endTime:'20:45', endTz:O, flightNo:'XX 002'}),
     S({type:'move', title:'（見本）空港からホテルへ', date:'2027-05-12', time:'21:30', tz:O, endDate:'2027-05-12', endTime:'22:30', endTz:O, place:'Orlando International Airport'}),
     S({type:'hotel', title:'（見本）ディズニーのホテルにチェックイン', date:'2027-05-12', time:'22:30', tz:O}),
     S({type:'sight', title:'（見本）マジックキングダム', date:'2027-05-13', time:'09:00', tz:O, place:'Magic Kingdom Park, Orlando'}),
@@ -736,8 +751,8 @@ function loadSample(){
     S({type:'sight', title:'（見本）エプコット', date:'2027-05-14', time:'09:00', tz:O, place:'EPCOT, Orlando'}),
     S({type:'sight', title:'（見本）ハリウッド・スタジオ', date:'2027-05-15', time:'09:00', tz:O, place:"Disney's Hollywood Studios, Orlando"}),
     S({type:'sight', title:'（見本）アニマルキングダム', date:'2027-05-16', time:'08:00', tz:O, place:"Disney's Animal Kingdom, Orlando"}),
-    S({type:'flight', title:'（見本）オーランド → トロント', from:'MCO', to:'YYZ', date:'2027-05-17', time:'10:00', tz:O, endDate:'2027-05-17', endTime:'12:45', endTz:T}),
-    S({type:'flight', title:'（見本）トロント → 羽田', from:'YYZ', to:'HND', date:'2027-05-17', time:'15:00', tz:T, endDate:'2027-05-18', endTime:'17:00', endTz:J}),
+    S({type:'flight', title:'（見本）オーランド → トロント', from:'MCO', to:'YYZ', date:'2027-05-17', time:'10:00', tz:O, endDate:'2027-05-17', endTime:'12:45', endTz:T, flightNo:'XX 003'}),
+    S({type:'flight', title:'（見本）トロント → 羽田', from:'YYZ', to:'HND', date:'2027-05-17', time:'15:00', tz:T, endDate:'2027-05-18', endTime:'17:00', endTz:J, flightNo:'XX 004'}),
   ];
   commit();
   toast('見本を入れました。いらなくなったら設定から全部消せます');
