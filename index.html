@@ -43,13 +43,27 @@
   .day{margin:22px 0 8px}
   .day h2{font-size:1.1rem;margin:0 0 8px;display:flex;align-items:baseline;gap:10px}
   .day h2 .n{background:var(--accent);color:#fff;border-radius:999px;padding:1px 12px;font-size:.85rem}
-  .item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px 10px 10px;margin:8px 0}
-  .item:active{background:#f3efe7}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:8px 0}
+  .item .top{display:flex;align-items:center;gap:8px}
+  .item .when{flex:1;min-width:0;display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .item .when .hm{font-size:1.3rem;font-weight:bold;font-variant-numeric:tabular-nums;line-height:1.3}
+  .item .when .hm.none{font-size:.95rem;font-weight:normal;color:var(--muted)}
+  .item .when .chip{margin-top:0}
+  .item .ttl{font-weight:bold;font-size:1.08rem;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .until{font-size:.95rem;color:var(--muted);font-variant-numeric:tabular-nums}
+  .edit-btn{flex:none;border:1px solid var(--line);background:#faf7f1;border-radius:10px;padding:6px 10px;font-size:.82rem;color:var(--accent);white-space:nowrap}
+  .det{margin:8px 2px 0 4px;padding-top:6px;border-top:1px solid #f0ebe2}
+  .det .ln{display:flex;gap:8px;font-size:.88rem;color:#4a463f;line-height:1.75}
+  .det .ln .tx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .det .ln a{flex:none;color:var(--accent)}
+  .det .ln.jst{color:#9b2c2c}
+  .det .ln.warn,.det .ln.note{color:var(--warn)}
+  .det .memo{margin-top:6px;font-size:.88rem}
   .item.ghost{background:transparent;border-style:dashed}
   .t{width:4.6em;flex:none;text-align:center}
   .t .hm{font-size:1.3rem;font-weight:bold;font-variant-numeric:tabular-nums;line-height:1.3}
   .t .hm.none{font-size:.9rem;font-weight:normal;color:var(--muted)}
-  .chip{display:inline-block;font-size:.68rem;border-radius:999px;padding:0 6px;margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+  .chip{display:inline-block;font-size:.75rem;border-radius:999px;padding:1px 8px;margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
   .chip.jp{background:#f6e6e6;color:#9b2c2c}
   .b{flex:1;min-width:0}
   .b .ttl,.b .sum{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -116,7 +130,7 @@
   @media print{
     body{padding:0;background:#fff}
     header{background:#fff;color:#000;border-bottom:2px solid #000}
-    .hdr-btn,.clocks,.dirty,.bottombar,.addday,.tdiff-card,.overlay,.toast{display:none!important}
+    .hdr-btn,.edit-btn,.clocks,.dirty,.bottombar,.addday,.tdiff-card,.overlay,.toast{display:none!important}
     .item{break-inside:avoid;border-color:#bbb}
     .day h2 .n{background:#000}
   }
@@ -458,99 +472,60 @@ function arrivalInfo(it){
     back: it.time && (endDate + it.endTime) < (it.date + it.time) && arr > dep};
 }
 const SHORT_LAYOVER = 2 * 3600000;
-// 一覧の2行目に出す要点（1行に収める）と注意
-function summaryOf(it, lay){
-  const parts = [];
-  let warn = '';
-  const a = arrivalInfo(it);
-  if (it.type === 'flight' && it.flightNo) parts.push(it.flightNo);
-  if (a){
-    parts.push(`${hm(it.endTime)}着${a.dd ? `（${relDay(a.dd)}）` : ''}`);
-    if (a.dur != null){
-      if (a.dur <= 0) warn = '⚠️ 時刻を確認してください';
-      else parts.push(`約${fmtDur(a.dur)}`);
-    }
-  } else if (it.endTime) parts.push(`〜${hm(it.endTime)}`);
-  if (lay){
-    if (lay.gap <= 0) warn = '⚠️ 乗り継ぎの時刻を確認してください';
-    else if (lay.gap < SHORT_LAYOVER) warn = `⚠️ 乗り継ぎ${fmtDur(lay.gap)}（短め）`;
-  }
-  if (it.place) parts.push(it.place);
-  if (it.memo) parts.push('📝メモあり');
-  return {text: parts.join('・'), warn};
+function jstAt(date, time, tz){
+  const w = wallIn('Asia/Tokyo', toInstant(date, time, tz));
+  return `${fmtShort(w.date)} ${hm(w.time)}`;
 }
+function mapLink(place){
+  return h('a', {href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(place), target:'_blank', rel:'noopener'}, '地図');
+}
+// 一覧のカード：押さなくても詳細が見える。1項目1行（収まらなければ…で省略）、メモだけは全文
 function renderEntry(e){
-  const it = e.it, T = TYPES[it.type];
-  const open = () => openDetail(it.id);
-  const timeCol = (time, tz) => h('div', {class:'t'}, h('div', {class: 'hm' + (time ? '' : ' none')}, time ? hm(time) : '未定'), chip(tz));
+  const it = e.it, T = TYPES[it.type], fl = it.type === 'flight';
+  const editBtn = h('button', {class:'edit-btn', type:'button', onclick: () => openEdit(it.id)}, '✏️ 編集');
+  const ln = (txt, cls, ...extra) => h('div', {class: 'ln' + (cls ? ' ' + cls : '')}, h('span', {class:'tx'}, txt), extra);
+
   if (e.ghost){
-    return h('button', {class:'item ghost', type:'button', onclick: open},
-      timeCol(it.endTime, it.endTz || it.tz),
-      h('div', {class:'b'},
-        h('div', {class:'ttl'}, `${T.icon} 到着：${it.title || T.label}`),
-        h('div', {class:'sum'}, `${fmtShort(it.date)}出発${it.flightNo ? '・' + it.flightNo : ''}`)),
-      h('div', {class:'chev'}, '›'));
+    return h('div', {class:'item ghost'},
+      h('div', {class:'top'},
+        h('div', {class:'when'}, h('span', {class: 'hm' + (it.endTime ? '' : ' none')}, it.endTime ? hm(it.endTime) : '時間未定'), chip(it.endTz || it.tz)),
+        editBtn),
+      h('div', {class:'ttl'}, `${T.icon} 到着：${it.title || T.label}`),
+      h('div', {class:'det'},
+        ln(`${fmtShort(it.date)} に出発${it.flightNo ? '（' + it.flightNo + '）' : ''}`),
+        it.endTime && (it.endTz || it.tz) !== 'Asia/Tokyo' ? ln(`🇯🇵 日本は ${jstAt(it.endDate, it.endTime, it.endTz || it.tz)}`, 'jst') : null));
   }
-  const s = summaryOf(it, e.layover);
-  return h('button', {class:'item', type:'button', onclick: open},
-    timeCol(it.time, it.tz),
-    h('div', {class:'b'},
-      h('div', {class:'ttl'}, `${T.icon} ${it.title || T.label}`),
-      s.text ? h('div', {class:'sum'}, s.text) : null,
-      s.warn ? h('div', {class:'sum warn'}, s.warn) : null),
-    h('div', {class:'chev'}, '›'));
-}
 
-// ----- 詳細画面（見るだけ） -----
-function openDetail(id){
-  const it = state.items.find(i => i.id === id);
-  if (!it){ closeSheet(); return; }
-  const T = TYPES[it.type], fl = it.type === 'flight';
-  const lay = computeLayovers()[it.id];
-  const a = arrivalInfo(it);
-  const rows = [];
-  const row = (label, ...vals) => rows.push(h('dt', null, label), h('dd', null, vals));
-  const sub = (txt, cls) => h('div', {class: 'sub' + (cls ? ' ' + cls : '')}, txt);
-  const jst = (date, time, tz) => {
-    if (!time || tz === 'Asia/Tokyo') return null;
-    const w = wallIn('Asia/Tokyo', toInstant(date, time, tz));
-    return sub(`🇯🇵 日本は ${fmtShort(w.date)} ${hm(w.time)}`, 'jst');
-  };
-  const where = (code, tz) => code ? `${AIR[code].name}（${tzName(tz)}時間）` : `${tzName(tz)}時間`;
-
-  if (fl && it.flightNo) row('便名', it.flightNo);
-  if (hasArr(it.type)){
-    row('出発', `${fmtShort(it.date)} ${it.time ? hm(it.time) : '時間未定'}`,
-      sub(where(fl && it.from, it.tz)), jst(it.date, it.time, it.tz));
-    if (a){
-      row('到着', `${fmtShort(a.endDate)} ${hm(it.endTime)}（${relDay(a.dd)}）`,
-        sub(where(fl && it.to, a.endTz)), jst(a.endDate, it.endTime, a.endTz));
-      if (a.dur != null && a.dur > 0) row(fl ? '飛行時間' : '所要時間', `約${fmtDur(a.dur)}`);
+  const lines = [];
+  const a = arrivalInfo(it), lay = e.layover;
+  if (fl && it.flightNo) lines.push(ln(`🎫 便名 ${it.flightNo}`));
+  if (lay){
+    if (lay.gap <= 0) lines.push(ln('⚠️ 前の便が着く前に出発になっています', 'warn'));
+    else lines.push(ln(`🔁 ${lay.at}で乗り継ぎ 約${fmtDur(lay.gap)}${lay.gap < SHORT_LAYOVER ? '（短め）' : ''}`, lay.gap < SHORT_LAYOVER ? 'warn' : ''));
+  }
+  if (a){
+    lines.push(ln(`🛬 ${a.dd ? fmtShort(a.endDate) + ' ' : ''}${hm(it.endTime)} ${a.at}着（${relDay(a.dd)}）`));
+    if (a.dur != null){
+      if (a.dur <= 0) lines.push(ln('⚠️ 到着が出発より前です。時刻を確認', 'warn'));
+      else lines.push(ln(`⏱ ${fl ? '飛行時間' : '所要時間'} 約${fmtDur(a.dur)}`));
     }
-    if (lay) row('乗り継ぎ', lay.gap > 0 ? `${lay.at}で約${fmtDur(lay.gap)}` : '時刻を確認');
-  } else {
-    row('日にち', fmtDate(it.date));
-    row('時刻', it.time ? `${hm(it.time)}${it.endTime ? ' 〜 ' + hm(it.endTime) : ''}` : '時間未定',
-      sub(`${tzName(it.tz)}時間`), jst(it.date, it.time, it.tz));
   }
-  if (it.place) row('場所', it.place, h('div', null,
-    h('a', {href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(it.place), target:'_blank', rel:'noopener'}, '🗺 地図で開く')));
-  if (it.memo) row('メモ', h('div', {class:'memo'}, it.memo));
+  // 日本時間（家族への連絡用）：現地の予定は開始時刻、日本に着く便は不要、海外に着く便は到着時刻
+  if (it.time && it.tz !== 'Asia/Tokyo') lines.push(ln(`🇯🇵 日本は ${jstAt(it.date, it.time, it.tz)}`, 'jst'));
+  else if (a && a.endTz !== 'Asia/Tokyo') lines.push(ln(`🇯🇵 到着時の日本は ${jstAt(a.endDate, it.endTime, a.endTz)}`, 'jst'));
+  if (a && a.back) lines.push(ln('🌏 時差で、出発より前の時刻に着きます', 'note'));
+  if (it.place) lines.push(ln(`📌 ${it.place}`, 'place', mapLink(it.place)));
+  if (it.memo) lines.push(h('div', {class:'memo'}, it.memo));
 
-  const notes = [];
-  if (a && a.dur != null && a.dur <= 0) notes.push('⚠️ 到着が出発より前になっています。日付か時間帯を確認してください');
-  if (a && a.back) notes.push('🌏 時差のため、出発した時刻より前の時刻に着きます');
-  if (lay && lay.gap <= 0) notes.push('⚠️ 前の便が着く前に出発することになっています');
-  else if (lay && lay.gap < SHORT_LAYOVER) notes.push('⚠️ 乗り継ぎ時間が短めです。入国審査や荷物の預け直しに時間がかかることがあります');
-
-  openSheet(
-    h('div', {class:'d-type'}, `${T.icon} ${T.label}`),
-    h('h3', null, it.title || T.label),
-    h('dl', {class:'dl'}, rows),
-    ...notes.map(n => h('div', {class:'note'}, n)),
-    h('div', {class:'btns'},
-      h('button', {class:'btn primary', type:'button', onclick: () => openEdit(it.id)}, '✏️ 編集する'),
-      h('button', {class:'btn plain', type:'button', onclick: closeSheet}, 'とじる')));
+  return h('div', {class:'item'},
+    h('div', {class:'top'},
+      h('div', {class:'when'},
+        h('span', {class: 'hm' + (it.time ? '' : ' none')}, it.time ? hm(it.time) : '時間未定'),
+        !hasArr(it.type) && it.endTime ? h('span', {class:'until'}, `〜 ${hm(it.endTime)}`) : null,
+        chip(it.tz)),
+      editBtn),
+    h('div', {class:'ttl'}, `${T.icon} ${it.title || T.label}`),
+    lines.length ? h('div', {class:'det'}, lines) : null);
 }
 
 // ----- sheets -----
@@ -686,8 +661,7 @@ function openEdit(id, preset){
     if (!n.date){ alert('日にちを入れてください'); return; }
     if (orig) Object.assign(orig, n); else state.items.push(n);
     last = {date: n.date, tz: hasArr(n.type) && n.endTz ? n.endTz : n.tz};
-    commit(); toast('保存しました');
-    orig ? openDetail(orig.id) : closeSheet();
+    closeSheet(); commit(); toast('保存しました');
   }
   function del(){
     if (!confirm(`「${orig.title || TYPES[orig.type].label}」を消しますか？`)) return;
@@ -716,7 +690,7 @@ function openEdit(id, preset){
       h('button', {class:'btn primary', type:'button', onclick: save}, '保存する'),
       orig ? h('button', {class:'btn', type:'button', onclick: dup}, 'コピーして別の予定を作る') : null,
       orig ? h('button', {class:'btn danger', type:'button', onclick: del}, 'この予定を消す') : null,
-      h('button', {class:'btn plain', type:'button', onclick: () => orig ? openDetail(orig.id) : closeSheet()}, 'やめる')));
+      h('button', {class:'btn plain', type:'button', onclick: closeSheet}, 'やめる')));
   setType(type);
 }
 function flightsByTime(){
